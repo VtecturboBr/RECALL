@@ -1,4 +1,4 @@
-import type { BoardPageCursor } from './types';
+import type { BoardPageCursor, BoardItem, BoardConnection, BoardReference } from './types';
 
 /** Validate every partial IPC payload before mixing its data with a board. */
 export interface KeyedBoardRow { id: string; created_at: number }
@@ -55,4 +55,65 @@ export function mergeBoardPage<T extends KeyedBoardRow>(
   validateBoardPage(page,previousCursor,batchSize);
   accumulator.push(...page.items);
   return page.next_cursor;
+}
+
+export interface BoardSnapshotMeta {
+  board_id: string;
+  card_count: number;
+  connections: BoardConnection[];
+  references: BoardReference[];
+}
+export interface BoardSnapshot {
+  items: BoardItem[];
+  connections: BoardConnection[];
+  references: BoardReference[];
+}
+/** Staging is non-reactive. Nothing is published until every row is validated. */
+export class BoardSnapshotCollector {
+  private rows: BoardItem[] = [];
+  private cursor: BoardPageCursor | null = null;
+  private complete = false;
+  private ids = new Set<string>();
+  private readonly boardId: string;
+
+  constructor(boardId: string) {
+    this.boardId = boardId;
+  }
+  get count() { return this.rows.length; }
+  get finished() { return this.complete; }
+  accept(page: KeyedBoardPage<BoardItem>) {
+    if (this.complete) throw new Error('Lote recebido após o fim da leitura.');
+    validateBoardPage(page,this.cursor);
+    for(const item of page.items) {
+      if(item.board_id!==this.boardId || this.ids.has(item.id)) {
+        throw new Error('O Quadro recebeu um cartão duplicado ou de outro quadro.');
+      }
+      this.ids.add(item.id);
+    }
+    this.cursor=mergeBoardPage(this.rows,page,this.cursor);
+    this.complete=this.cursor===null;
+  }
+  finish(meta: BoardSnapshotMeta): BoardSnapshot {
+    if(!this.complete || meta.board_id!==this.boardId ||
+      !Number.isSafeInteger(meta.card_count) || meta.card_count!==this.rows.length ||
+      !Array.isArray(meta.connections) || !Array.isArray(meta.references)) {
+      throw new Error('A leitura transacional do Quadro está incompleta.');
+    }
+    const edges = new Set<string>();
+    for(const edge of meta.connections) {
+      if(!edge.id || edges.has(edge.id) || edge.board_id!==this.boardId ||
+        edge.from_id===edge.to_id || !this.ids.has(edge.from_id) || !this.ids.has(edge.to_id)) {
+        throw new Error('Conexão inconsistente no snapshot do Quadro.');
+      }
+      edges.add(edge.id);
+    }
+    const refs = new Set<string>();
+    for(const ref of meta.references) {
+      if(refs.has(ref.item_id) || !this.ids.has(ref.item_id)) {
+        throw new Error('Referência inconsistente no snapshot do Quadro.');
+      }
+      refs.add(ref.item_id);
+    }
+    return {items:this.rows,connections:meta.connections,references:meta.references};
+  }
 }

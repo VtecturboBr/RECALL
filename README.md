@@ -1,5 +1,7 @@
 # RECALL
 
+> **Em desenvolvimento nesta branch:** Alpha 11.3 — Crimson Refinement. Primeira etapa de integridade e identidade visual; [escopo, limites e próximos passos](docs/ALPHA11_3_CRIMSON.md). O instalador 11.2 continua sendo a última prévia publicada.
+
 **Sua memória externa para Windows:** notas, tarefas, ideias, lembretes locais, apresentações, foco, revisão diária e o novo Quadro Infinito.
 
 > **Nova etapa experimental:** `0.5.0-alpha.11.2` — proteção contra leituras concorrentes inconsistentes, regressões SQLite e benchmark reproduzível. CI e teste manual no Windows continuam obrigatórios. **Não é versão estável.** Sem sincronização Android.

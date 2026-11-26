@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 from contextlib import closing
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from restore_backup import RestoreError, restore_database, verify_database
@@ -25,6 +26,10 @@ def title(path: Path) -> str:
 
 
 class OfflineRestoreTests(unittest.TestCase):
+    def setUp(self):
+        # These tests restore temporary databases independently of the installed app.
+        self.enterContext(patch("restore_backup.ensure_not_running"))
+
     def test_restores_and_retains_old_database_backup(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
@@ -69,7 +74,6 @@ class OfflineRestoreTests(unittest.TestCase):
                 verify_database(path)
 
     def test_failed_atomic_replace_keeps_original_database_in_place(self):
-        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp)
             target=base/"memoria.sqlite"

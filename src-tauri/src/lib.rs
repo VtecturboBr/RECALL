@@ -8,6 +8,7 @@ mod links;
 mod review;
 mod whiteboard;
 mod board_references;
+mod board_snapshot;
 
 use sqlx::SqlitePool;
 use tauri::{Emitter, Manager};
@@ -17,7 +18,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
 use tauri_plugin_notification::NotificationExt;
 
-struct AppState { pool: SqlitePool, db_path: std::path::PathBuf }
+struct AppState { pool: SqlitePool, db_path: std::path::PathBuf, snapshot_requests: board_snapshot::SnapshotRequests }
 
 fn reveal_capture(app: &tauri::AppHandle) -> Result<(), String> {
     let window = app.get_webview_window("capture")
@@ -394,6 +395,22 @@ async fn list_board_items_page(
     whiteboard::list_page(&state.pool,&board_id,cursor,limit).await
 }
 #[tauri::command]
+async fn read_board_snapshot(
+    state: tauri::State<'_, AppState>, board_id: String, request_id: String,
+    limit: i64, on_page: tauri::ipc::Channel<whiteboard::BoardPage>,
+) -> Result<board_snapshot::BoardSnapshotMeta, String> {
+    let lease = state.snapshot_requests.start(&request_id)?;
+    tokio::time::timeout(board_snapshot::READ_TIMEOUT,
+        board_snapshot::read_snapshot(&state.db_path, &board_id, limit,
+            |page| std::future::ready(on_page.send(page).map_err(|e| e.to_string())),
+            || lease.is_cancelled())
+    ).await.map_err(|_| "O carregamento excedeu o limite de tempo. Tente novamente.".to_string())?
+}
+#[tauri::command]
+fn cancel_board_snapshot(state: tauri::State<'_, AppState>, request_id: String) {
+    state.snapshot_requests.cancel(&request_id);
+}
+#[tauri::command]
 async fn create_board_item(
     state: tauri::State<'_, AppState>, app: tauri::AppHandle,
     board_id: String,kind: String,x: f64,y: f64,content: String,asset_data_url: Option<String>
@@ -510,7 +527,7 @@ pub fn run() {
             get_active_focus, list_focus_sessions, start_focus_session, heartbeat_focus_session, stop_focus_session,
             list_item_links, add_item_link, remove_item_link,
             list_daily_review,
-            list_board_items,list_board_items_page,board_read_stamp,create_board_item,update_board_item,delete_board_item,get_board_asset,
+            list_board_items,list_board_items_page,board_read_stamp,read_board_snapshot,cancel_board_snapshot,create_board_item,update_board_item,delete_board_item,get_board_asset,
             list_whiteboards,create_whiteboard,rename_whiteboard,
             list_board_connections,connect_board_items,disconnect_board_items,
             search_board_reference_targets,list_board_references,create_board_reference,
@@ -522,7 +539,7 @@ pub fn run() {
             std::fs::create_dir_all(&path)?;
             let db_path = path.join("memoria.sqlite");
             let pool = tauri::async_runtime::block_on(db::connect(&db_path))?;
-            app.manage(AppState { pool: pool.clone(), db_path: db_path.clone() });
+            app.manage(AppState { pool: pool.clone(), db_path: db_path.clone(), snapshot_requests: board_snapshot::SnapshotRequests::default() });
 
             #[cfg(desktop)] {
                 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};

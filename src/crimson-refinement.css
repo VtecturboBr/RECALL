@@ -1,0 +1,71 @@
+/* Alpha 11.3 foundation — Crimson / industrial editorial.
+   Keep the existing geometry and interaction contracts; use one motion vocabulary. */
+:root {
+  --crimson: #e90530;
+  --crimson-light: #ff5675;
+  --crimson-ink: #0b0b0d;
+  --crimson-line: #303038;
+  --crimson-motion: cubic-bezier(.22,1,.36,1);
+  --crimson-fast: 140ms;
+  --crimson-enter: 320ms;
+}
+.re-app {
+  --re-accent: var(--crimson);
+  --re-bg: var(--crimson-ink);
+  --re-side: #101012;
+  --re-panel: #151519;
+  --re-line: var(--crimson-line);
+}
+.re-app .re-workspace { background: var(--re-bg); }
+.re-app .re-topbar { background: #111114; border-bottom-color: var(--re-line); }
+.re-app .re-brand { position: relative; }
+.re-app .re-brand::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 27px; height: 2px;
+  background: linear-gradient(90deg,var(--crimson),#e9053038 68%,transparent);
+  clip-path: polygon(0 0,100% 0,90% 100%,0 100%);
+  pointer-events: none;
+}
+.re-app .re-brand-mark {
+  color: var(--crimson-light); border-color: #6b2738;
+  border-radius: 7px; background: linear-gradient(140deg,#3b111b,#171217 70%);
+}
+.re-app .re-brand strong { letter-spacing: 2.2px; }
+.re-app .re-navgroup-label, .re-app .re-eyebrow, .re-app .re-board-kicker {
+  font-family: "Consolas","Cascadia Code","Segoe UI",monospace;
+  letter-spacing: .12em;
+}
+.re-app .re-nav button.active, .re-app .re-entry.selected {
+  background: linear-gradient(100deg,#31131d,#1b161c 76%);
+  border-color:#592531; box-shadow: inset 3px 0 0 var(--crimson);
+}
+.re-app .re-focus {
+  border-color:#512a36; border-radius:12px;
+  background: radial-gradient(ellipse at 100% 0%,#38131f 0%,#21151d 42%,#161519 76%);
+}
+.re-app .re-focus-top { border-bottom-color:#492631; }
+.re-app .re-section { border-color:#302d35; background:#151519; border-radius:11px; }
+.re-app .re-primary { border-radius:7px; background:#cf082e; border-color:#ed3153; }
+.re-app .re-primary:hover:not(:disabled) { background:#dc143a; }
+.re-app .re-nav button, .re-app .re-entry, .re-app .re-primary,
+.re-app .re-outline, .re-app .re-icon {
+  transition: background-color var(--crimson-fast) ease, border-color var(--crimson-fast) ease,
+    box-shadow var(--crimson-fast) ease, color var(--crimson-fast) ease;
+}
+.re-app :is(button,input,textarea,select):focus-visible {
+  outline:2px solid var(--crimson-light); outline-offset:3px;
+}
+@keyframes crimson-appear {
+  from { opacity:0; transform:translateY(5px); }
+  to { opacity:1; transform:translateY(0); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .re-app .re-page-intro, .re-app .re-focus, .re-app .re-now-columns,
+  .re-app .re-board-modal, .re-app .re-board-search-panel, .re-app .re-banner {
+    animation:crimson-appear var(--crimson-enter) var(--crimson-motion) both;
+  }
+  .re-app .re-focus { animation-delay:35ms; }
+  .re-app .re-now-columns { animation-delay:65ms; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .re-app *, .re-app *::before, .re-app *::after { animation:none!important; transition:none!important; }
+}
