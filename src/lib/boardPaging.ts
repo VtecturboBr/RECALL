@@ -74,7 +74,11 @@ export class BoardSnapshotCollector {
   private cursor: BoardPageCursor | null = null;
   private complete = false;
   private ids = new Set<string>();
-  constructor(private readonly boardId: string) {}
+  private readonly boardId: string;
+
+  constructor(boardId: string) {
+    this.boardId = boardId;
+  }
   get count() { return this.rows.length; }
   get finished() { return this.complete; }
   accept(page: KeyedBoardPage<BoardItem>) {
