@@ -106,3 +106,10 @@ Após cada entrega concreta: registrar branch, commit/PR, funcionalidades modifi
 - **Atenção:** banco v5 não deve ser aberto deliberadamente por cópias antigas do RECALL sem antes considerar compatibilidade e guardar backup. O histórico aumenta uso do disco e não aplica criptografia adicional.
 - **Próximo passo:** CI Windows do último commit, revisão de integridade e teste manual sobre cópia do banco Alpha 7. A8.2 terá outro branch e PR independente.
 - **Guia:** `docs/ALPHA8_1_MIGRACAO.md`.
+
+
+## Alpha 11.3 — Crimson Refinement (26/11/2026)
+
+- Base mais recente verificada: Alpha 11.2, PR #32, commit `3a79720337c34aa56920c888da1f33c598a84616`; CI Windows e NSIS da base concluídos com sucesso. Branch nova: `feature/v0.5-alpha11-3-crimson-refinement`.
+- Primeira entrega: snapshot transacional do Quadro, cancelamento, coleta modular, fundação visual Crimson. Ver [ALPHA11_3_CRIMSON.md](ALPHA11_3_CRIMSON.md).
+- Código em desenvolvimento; não integrar à main. SQLite v10 e identidade do app preservados. Testes adicionados ainda dependem da CI deste commit; testes manuais Windows não executados. Versionamento/instalador ficam para consolidação da Alpha 11.3.

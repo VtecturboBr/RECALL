@@ -1,5 +1,5 @@
 use serde::Serialize;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::whiteboard::BoardItem;
@@ -90,6 +90,12 @@ pub async fn search_targets(pool: &SqlitePool, query: &str) -> Result<Vec<Refere
 pub async fn list_references(pool: &SqlitePool,board_id: &str)
     -> Result<Vec<BoardReference>,sqlx::Error>
 {
+    let mut conn=pool.acquire().await?;
+    list_references_on(&mut *conn,board_id).await
+}
+pub(crate) async fn list_references_on(conn: &mut SqliteConnection,board_id: &str)
+    -> Result<Vec<BoardReference>,sqlx::Error>
+{
     sqlx::query_as("SELECT r.item_id,r.target_type,r.target_id,
         CASE
           WHEN r.target_type='note' AND n.id IS NOT NULL AND n.deleted_at IS NULL
@@ -116,7 +122,7 @@ pub async fn list_references(pool: &SqlitePool,board_id: &str)
         LEFT JOIN tasks t ON r.target_type='task' AND t.id=r.target_id
         WHERE i.board_id=? AND i.deleted_at IS NULL
         ORDER BY i.created_at,i.id")
-        .bind(board_id).fetch_all(pool).await
+        .bind(board_id).fetch_all(conn).await
 }
 
 pub async fn create_reference(

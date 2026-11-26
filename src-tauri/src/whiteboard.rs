@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row, SqlitePool};
+use sqlx::{FromRow, Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Serialize, FromRow)]
@@ -104,13 +104,19 @@ pub async fn rename_board(pool: &SqlitePool,id: &str,name: &str)
 pub async fn list_connections(pool: &SqlitePool,board_id: &str)
     -> Result<Vec<BoardConnection>,sqlx::Error>
 {
+    let mut conn=pool.acquire().await?;
+    list_connections_on(&mut *conn,board_id).await
+}
+pub(crate) async fn list_connections_on(conn: &mut SqliteConnection,board_id: &str)
+    -> Result<Vec<BoardConnection>,sqlx::Error>
+{
     sqlx::query_as("SELECT c.id,c.board_id,c.from_id,c.to_id,c.created_at
         FROM whiteboard_connections c
         JOIN whiteboard_items a ON a.id=c.from_id
         JOIN whiteboard_items b ON b.id=c.to_id
         WHERE c.board_id=? AND a.board_id=c.board_id AND b.board_id=c.board_id
           AND a.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY c.created_at,c.id")
-        .bind(board_id).fetch_all(pool).await
+        .bind(board_id).fetch_all(conn).await
 }
 pub async fn connect_items(pool: &SqlitePool,board_id: &str,from_id: &str,to_id: &str)
     -> Result<BoardConnection,String>
@@ -217,6 +223,15 @@ pub async fn list_page(
     cursor: Option<BoardPageCursor>,
     limit: i64,
 ) -> Result<BoardPage, String> {
+    let mut conn=pool.acquire().await.map_err(|e|e.to_string())?;
+    list_page_on(&mut *conn,board_id,cursor,limit).await
+}
+pub(crate) async fn list_page_on(
+    conn: &mut SqliteConnection,
+    board_id: &str,
+    cursor: Option<BoardPageCursor>,
+    limit: i64,
+) -> Result<BoardPage, String> {
     if !(1..=MAX_BOARD_PAGE_SIZE).contains(&limit) {
         return Err("O tamanho do lote do Quadro deve ficar entre 1 e 200.".into());
     }
@@ -236,14 +251,14 @@ pub async fn list_page(
             ORDER BY created_at,id LIMIT ?")
             .bind(board_id).bind(after.created_at).bind(after.created_at)
             .bind(after.id).bind(limit + 1)
-            .fetch_all(pool).await.map_err(|e|e.to_string())?
+            .fetch_all(&mut *conn).await.map_err(|e|e.to_string())?
     } else {
         sqlx::query_as("SELECT id,kind,x,y,width,height,content,revision,created_at,updated_at,board_id
             FROM whiteboard_items
             WHERE board_id=? AND deleted_at IS NULL
             ORDER BY created_at,id LIMIT ?")
             .bind(board_id).bind(limit + 1)
-            .fetch_all(pool).await.map_err(|e|e.to_string())?
+            .fetch_all(&mut *conn).await.map_err(|e|e.to_string())?
     };
     let has_more = rows.len() > limit as usize;
     if has_more { rows.pop(); }

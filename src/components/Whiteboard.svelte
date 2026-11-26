@@ -3,9 +3,7 @@
   import { listen } from '@tauri-apps/api/event';
   import { StickyNote, ImagePlus, Link2, Table2, ZoomIn, ZoomOut, RotateCcw, Undo2, Redo2, Trash2, Move, Plus, ExternalLink, Pencil, Unlink2, Database, FileText, ListTodo, Search, X, CheckCircle2 } from 'lucide-svelte';
   import { boardApi } from '../lib/api';
-  import { BOARD_PAGE_BATCH_SIZE, mergeBoardPage } from '../lib/boardPaging';
-  import { assertConsistentBoardLoad } from '../lib/boardReadIntegrity';
-  import type { BoardPageCursor } from '../lib/types';
+  import { loadBoardSnapshot } from '../lib/boardSnapshot';
   import {
     selectVisibleBoardItems, selectVisibleBoardEdges,
     chooseVisibleImageIds, minimapWorldPoint,
@@ -49,6 +47,9 @@
   let switching = $state(false);
   let connecting = $state(false);
   let boardRequest = 0;
+  let boardLoadAbort: AbortController | null = null;
+  let destroyed = false;
+  let referencesRequest = 0;
   let assets = $state.raw<Record<string, string>>({});
   let loading = $state(true);
   let loadingCount = $state(0);
@@ -461,47 +462,23 @@
 
   const BOARD_KEY = 'recall-board-selected-v1';
   async function loadBoard(id: string) {
+    boardLoadAbort?.abort();
+    const controller = new AbortController();
+    boardLoadAbort = controller;
     const request = ++boardRequest;
+    referencesRequest++;
     loading = true;
     boardLoadFailed = false;
     loadingCount = 0;
+    error = '';
     try {
-      // Stream small IPC responses. Keep the previous board intact until
-      // *every* page succeeds; a partial load must never look like deletion.
-      const [initialStamp,edges,linked] = await Promise.all([
-        boardApi.readStamp(id),
-        boardApi.connections(id),
-        boardApi.references(id)
-      ]);
-      if (request !== boardRequest) return;
-      const first=await boardApi.listPage(id,null,BOARD_PAGE_BATCH_SIZE);
-      if (request !== boardRequest) return;
-      const loaded:BoardItem[] = [];
-      let page=first;
-      let previousCursor:BoardPageCursor | null=null;
-      let batchNumber=0;
-      while (true) {
-        if (request !== boardRequest) return;
-        const next:BoardPageCursor | null=mergeBoardPage(
-          loaded,page,previousCursor,BOARD_PAGE_BATCH_SIZE
-        );
-        loadingCount=loaded.length;
-        if (!next) break;
-        previousCursor=next;
-        batchNumber++;
-        if (batchNumber%4===0) {
-          // Yield to the WebView to paint progress and process input;
-          // unlike rAF this also works while Windows is minimised.
-          await new Promise<void>(resolve=>setTimeout(resolve,0));
-        }
-        page=await boardApi.listPage(id,next,BOARD_PAGE_BATCH_SIZE);
-      }
-      if (request !== boardRequest) return;
-      // Fail closed when another WebView changed the active board during
-      // pagination. Never publish a mixture of revisions as a complete list.
-      const finalStamp=await boardApi.readStamp(id);
-      if (request !== boardRequest) return;
-      assertConsistentBoardLoad(initialStamp,finalStamp,loaded.length);
+      // One SQLite snapshot, independent of the writer pool. Stage every batch
+      // outside Svelte until cards, connections and references all validate.
+      const snapshot=await loadBoardSnapshot(id,controller.signal,count=>{
+        if(request===boardRequest) loadingCount=count;
+      });
+      if(request!==boardRequest || destroyed) return;
+      const {items:loaded,connections:edges,references:linked}=snapshot;
       for (const handle of timers.values()) clearTimeout(handle);
       timers.clear();
       dirty.clear();
@@ -544,13 +521,14 @@
       // Visible image data is fetched later, once the viewport is ready.
       // Hidden image blobs are never loaded just to open the board.
     } catch (e) {
-      if (request === boardRequest) {
+      if (request === boardRequest && !destroyed) {
         boardLoadFailed = true;
         error = 'Não foi possível abrir o Quadro. Nenhuma alteração parcial foi aplicada: ' + String(e);
       }
       throw e;
     } finally {
-      if (request === boardRequest) {
+      if (boardLoadAbort===controller) boardLoadAbort=null;
+      if (request === boardRequest && !destroyed) {
         // Keep content controls blocked if any page failed.
         loading = boardLoadFailed;
         loadingCount = 0;
@@ -560,6 +538,7 @@
   async function load() {
     try {
       const available = await boardApi.boards();
+      if(destroyed) return;
       if (!available.length) throw new Error('Nenhum quadro foi encontrado no banco SQLite.');
       boards = available;
       let wanted: string | null = null;
@@ -567,6 +546,7 @@
       activeBoardId = available.find(board=>board.id===wanted)?.id ?? available[0].id;
       await loadBoard(activeBoardId);
     } catch (e) {
+      if(destroyed) return;
       boardLoadFailed = true;
       error = 'Não foi possível carregar os quadros: ' + String(e);
       loading = true;
@@ -590,6 +570,7 @@
       }
       persistView(activeBoardId);
       await loadBoard(id);
+      if(destroyed) return;
       activeBoardId = id;
       try { localStorage.setItem(BOARD_KEY,id); } catch { /* optional */ }
       message = '';
@@ -648,10 +629,15 @@
   }
   async function refreshReferences() {
     const id = activeBoardId;
+    const request = ++referencesRequest;
+    const generation = boardRequest;
+    if(destroyed || loading || switching) return;
     try {
       const current = await boardApi.references(id);
-      if (activeBoardId === id && !loading) {
-        references = Object.fromEntries(current.map(ref => [ref.item_id, ref]));
+      if (!destroyed && request===referencesRequest && generation===boardRequest &&
+          activeBoardId === id && !loading && !switching) {
+        const ids = new Set(items.map(item=>item.id));
+        references = Object.fromEntries(current.filter(ref=>ids.has(ref.item_id)).map(ref => [ref.item_id, ref]));
       }
     } catch { /* Keep the last visible state while a refresh fails. */ }
   }
@@ -724,6 +710,10 @@
     window.addEventListener('paste', paste);
     return () => {
       alive = false;
+      destroyed = true;
+      boardRequest++;
+      referencesRequest++;
+      boardLoadAbort?.abort();
       observer.disconnect();
       if (viewTimer !== null) clearTimeout(viewTimer);
       persistView();
@@ -1054,9 +1044,10 @@
           <span>Nenhuma lista incompleta foi aplicada. Os cartões salvos continuam no SQLite.</span>
           <button onclick={()=>{void load();}}><RotateCcw size={15}/> Tentar novamente</button>
         {:else}
-          <strong>Carregando quadro...</strong>
+          <strong>Carregando quadro…</strong>
           <span>{loadingCount > 0 ? loadingCount + ' cartões recebidos em lotes seguros' : 'Preparando dados locais...'}</span>
           <span>As edições serão liberadas quando o carregamento estiver completo.</span>
+          <button type="button" onclick={()=>boardLoadAbort?.abort()}>Cancelar carregamento</button>
         {/if}
       </div>
     {:else if items.length===0}

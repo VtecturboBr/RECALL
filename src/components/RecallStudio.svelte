@@ -959,7 +959,7 @@
 
     <div class="re-side-bottom">
       <div class="re-shortcut"><Command size={14}/><span>Captura rápida</span><kbd>Ctrl ⇧ Espaço</kbd></div>
-      <div class="re-system-state"><span class="re-status-dot"></span> Dados no dispositivo <span>α6</span></div>
+      <div class="re-system-state"><span class="re-status-dot"></span> Dados no dispositivo <span title="Alpha 11.3 em desenvolvimento">α11.3</span></div>
     </div>
   </aside>
 
